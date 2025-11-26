@@ -1,0 +1,172 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>EdgeNote</title>
+    <script src="https://cdn.tailwindcss.com?plugins=typography"></script>
+    <script>
+      tailwind.config = {
+        darkMode: 'class',
+        theme: {
+          extend: {
+            colors: {
+              gray: {
+                750: '#2d3748',
+                850: '#1a202c',
+                950: '#0d1117',
+              },
+              // Semantic Theme Colors
+              t: {
+                primary: 'var(--c-primary)',
+                'primary-hover': 'var(--c-primary-hover)',
+                'primary-light': 'var(--c-primary-light)', // Backgrounds
+                sidebar: 'var(--c-sidebar-bg)',
+                'sidebar-text': 'var(--c-sidebar-text)',
+                'sidebar-text-hover': 'var(--c-sidebar-text-hover)',
+                'sidebar-active-bg': 'var(--c-sidebar-active-bg)',
+                'sidebar-active-text': 'var(--c-sidebar-active-text)',
+                'sidebar-border': 'var(--c-sidebar-border)',
+              }
+            },
+            fontFamily: {
+              app: ['var(--font-family)', 'ui-sans-serif', 'system-ui', 'sans-serif'],
+            }
+          }
+        }
+      }
+    </script>
+    <!-- Load PDF.js globally to avoid ES Module errors -->
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.min.js"></script>
+    <script>
+      // Configure worker immediately
+      if (window.pdfjsLib) {
+        window.pdfjsLib.GlobalWorkerOptions.workerSrc = 'https://cdnjs.cloudflare.com/ajax/libs/pdf.js/3.11.174/pdf.worker.min.js';
+      }
+    </script>
+    <link rel="preconnect" href="https://fonts.googleapis.com">
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Merriweather:wght@300;400;700&display=swap" rel="stylesheet">
+    <style>
+      :root {
+        /* MINIMALIST (Default) - Zinc / Monochrome */
+        --c-primary: #27272a; /* zinc-800 */
+        --c-primary-hover: #000000; /* black */
+        --c-primary-light: #f4f4f5; /* zinc-100 */
+        --c-sidebar-bg: #18181b; /* zinc-900 */
+        --c-sidebar-text: #a1a1aa; /* zinc-400 */
+        --c-sidebar-text-hover: #ffffff; /* white */
+        --c-sidebar-active-bg: #27272a; /* zinc-800 */
+        --c-sidebar-active-text: #ffffff; /* white */
+        --c-sidebar-border: #27272a; /* zinc-800 */
+        --font-family: 'Merriweather';
+      }
+
+      [data-theme='classic'] {
+        /* CLASSIC - Slate / Green */
+        --c-primary: #16a34a; /* green-600 */
+        --c-primary-hover: #15803d; /* green-700 */
+        --c-primary-light: #f0fdf4; /* green-50 */
+        --c-sidebar-bg: #0f172a; /* slate-900 */
+        --c-sidebar-text: #94a3b8; /* slate-400 */
+        --c-sidebar-text-hover: #e2e8f0; /* slate-200 */
+        --c-sidebar-active-bg: #1e293b; /* slate-800 */
+        --c-sidebar-active-text: #4ade80; /* green-400 */
+        --c-sidebar-border: #1e293b; /* slate-800 */
+        --font-family: 'Inter';
+      }
+
+      [data-theme='modern'] {
+        /* MODERN - Indigo / Violet */
+        --c-primary: #7c3aed; /* violet-600 */
+        --c-primary-hover: #6d28d9; /* violet-700 */
+        --c-primary-light: #f5f3ff; /* violet-50 */
+        --c-sidebar-bg: #1e1b4b; /* indigo-950 */
+        --c-sidebar-text: #a5b4fc; /* indigo-300 */
+        --c-sidebar-text-hover: #e0e7ff; /* indigo-100 */
+        --c-sidebar-active-bg: #312e81; /* indigo-900 */
+        --c-sidebar-active-text: #c084fc; /* purple-400 */
+        --c-sidebar-border: #312e81; /* indigo-900 */
+        --font-family: 'Inter';
+      }
+
+      [data-theme='minimalist'] {
+        /* MINIMALIST - Zinc / Monochrome */
+        --c-primary: #27272a; /* zinc-800 */
+        --c-primary-hover: #000000; /* black */
+        --c-primary-light: #f4f4f5; /* zinc-100 */
+        --c-sidebar-bg: #18181b; /* zinc-900 */
+        --c-sidebar-text: #a1a1aa; /* zinc-400 */
+        --c-sidebar-text-hover: #ffffff; /* white */
+        --c-sidebar-active-bg: #27272a; /* zinc-800 */
+        --c-sidebar-active-text: #ffffff; /* white */
+        --c-sidebar-border: #27272a; /* zinc-800 */
+        --font-family: 'Merriweather';
+      }
+      
+      body {
+        font-family: var(--font-family), sans-serif;
+      }
+      
+      /* Custom scrollbar for webkit */
+      ::-webkit-scrollbar {
+        width: 6px;
+        height: 6px;
+      }
+      ::-webkit-scrollbar-track {
+        background: transparent;
+      }
+      ::-webkit-scrollbar-thumb {
+        background: #cbd5e1;
+        border-radius: 3px;
+      }
+      ::-webkit-scrollbar-thumb:hover {
+        background: #94a3b8;
+      }
+      
+      /* Dark mode scrollbar */
+      .dark ::-webkit-scrollbar-thumb {
+        background: #475569;
+      }
+      .dark ::-webkit-scrollbar-thumb:hover {
+        background: #64748b;
+      }
+
+      /* Code Block Styling for ContentEditable */
+      .prose pre {
+        background-color: #1e293b;
+        color: #e2e8f0;
+        padding: 1rem;
+        border-radius: 0.5rem;
+        font-family: monospace;
+        overflow-x: auto;
+      }
+      /* Prevent Prose from messing up image spacing too much */
+      .prose img {
+        margin-top: 1em;
+        margin-bottom: 1em;
+      }
+    </style>
+  <script type="importmap">
+{
+  "imports": {
+    "react": "https://esm.sh/react@18.3.1",
+    "react/jsx-runtime": "https://esm.sh/react@18.3.1/jsx-runtime",
+    "react-dom": "https://esm.sh/react-dom@18.3.1?deps=react@18.3.1",
+    "react-dom/client": "https://esm.sh/react-dom@18.3.1/client?deps=react@18.3.1",
+    "lucide-react": "https://esm.sh/lucide-react@0.460.0?deps=react@18.3.1",
+    "date-fns": "https://esm.sh/date-fns@3.6.0",
+    "react-markdown": "https://esm.sh/react-markdown@9.0.1?deps=react@18.3.1",
+    "remark-gfm": "https://esm.sh/remark-gfm@4.0.0",
+    "rehype-raw": "https://esm.sh/rehype-raw@7.0.0",
+    "@google/genai": "https://aistudiocdn.com/@google/genai@^1.30.0",
+    "react-dom/": "https://aistudiocdn.com/react-dom@^19.2.0/",
+    "react/": "https://aistudiocdn.com/react@^19.2.0/"
+  }
+}
+</script>
+</head>
+  <body class="bg-gray-50 dark:bg-gray-900 text-gray-900 dark:text-gray-100 overflow-hidden h-screen w-screen transition-colors duration-200 font-app">
+    <div id="root" class="h-full w-full"></div>
+  </body>
+</html>

@@ -1,0 +1,5 @@
+{
+  "name": "EdgeNote",
+  "description": "A smart note-taking application inspired by Evernote, featuring an AI-powered search assistant to query your personal knowledge base.",
+  "requestFramePermissions": []
+}
