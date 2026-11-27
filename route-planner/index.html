@@ -1,0 +1,831 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>Stop Route Planner</title>
+<link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.css" />
+<script src="https://cdnjs.cloudflare.com/ajax/libs/leaflet/1.9.4/leaflet.min.js"></script>
+<style>
+  :root {
+    --bg: #f6f7f9; --panel: #ffffff; --text: #1d2330; --muted: #667085; --border: #e2e5ea;
+    --accent: #2563eb; --accent-text: #ffffff; --stop: #0ea5e9; --gym: #e11d48; --cand: #9ca3af;
+    --route: #7c3aed; --ok: #16a34a; --warn: #d97706; --input: #ffffff;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root:not([data-theme="light"]) {
+      --bg: #0f1218; --panel: #171b23; --text: #e6e9ef; --muted: #9aa3b2; --border: #2a303c;
+      --accent: #3b82f6; --input: #10141b;
+    }
+  }
+  :root[data-theme="dark"] {
+    --bg: #0f1218; --panel: #171b23; --text: #e6e9ef; --muted: #9aa3b2; --border: #2a303c;
+    --accent: #3b82f6; --input: #10141b;
+  }
+  * { box-sizing: border-box; }
+  html, body { margin: 0; height: 100%; }
+  body { background: var(--bg); color: var(--text); font: 14px/1.4 system-ui, -apple-system, Segoe UI, Roboto, sans-serif; }
+  .app { display: grid; grid-template-columns: 360px 1fr; height: 100vh; }
+  aside { background: var(--panel); border-right: 1px solid var(--border); overflow-y: auto; display: flex; flex-direction: column; }
+  #map { height: 100%; width: 100%; }
+  header { padding: 14px 16px 10px; border-bottom: 1px solid var(--border); }
+  header h1 { font-size: 17px; margin: 0 0 8px; }
+  .search { display: flex; gap: 6px; }
+  input, select, textarea { background: var(--input); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 9px; font: inherit; min-width: 0; }
+  textarea { width: 100%; resize: vertical; font-family: ui-monospace, Menlo, monospace; font-size: 12px; }
+  input[type="checkbox"] { padding: 0; }
+  button { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 7px 10px; font: inherit; cursor: pointer; white-space: nowrap; }
+  button:hover { border-color: var(--accent); }
+  button.primary { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  button.active { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+  button.danger:hover { border-color: var(--gym); color: var(--gym); }
+  .tabs { display: flex; border-bottom: 1px solid var(--border); }
+  .tabs button { flex: 1; border: 0; border-radius: 0; background: transparent; padding: 10px; border-bottom: 2px solid transparent; color: var(--muted); }
+  .tabs button.on { color: var(--text); border-bottom-color: var(--accent); font-weight: 600; }
+  section { padding: 12px 16px; border-bottom: 1px solid var(--border); }
+  section h2 { font-size: 13px; text-transform: uppercase; letter-spacing: .04em; color: var(--muted); margin: 0 0 8px; }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; margin-bottom: 6px; }
+  .row > input[type="text"], .row > input[type="number"] { flex: 1; }
+  .hint { color: var(--muted); font-size: 12px; margin: 4px 0 6px; }
+  .stats { display: grid; grid-template-columns: repeat(3, 1fr); gap: 6px; }
+  .stat { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 8px; }
+  .stat b { display: block; font-size: 17px; }
+  .stat span { color: var(--muted); font-size: 11px; }
+  .list { max-height: 260px; overflow-y: auto; border: 1px solid var(--border); border-radius: 8px; }
+  .item { display: flex; align-items: center; gap: 8px; padding: 6px 8px; border-bottom: 1px solid var(--border); font-size: 13px; }
+  .item:last-child { border-bottom: 0; }
+  .item .name { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; cursor: pointer; }
+  .item button { padding: 2px 7px; font-size: 12px; }
+  .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; }
+  .dot.stop { background: var(--stop); } .dot.gym { background: var(--gym); } .dot.candidate { background: var(--cand); } .dot.wp { background: var(--route); }
+  .legend { display: flex; gap: 12px; font-size: 12px; color: var(--muted); flex-wrap: wrap; }
+  .legend span { display: inline-flex; align-items: center; gap: 5px; }
+  .tab { display: none; } .tab.on { display: block; }
+  #toast { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); background: var(--text); color: var(--panel); padding: 8px 14px; border-radius: 8px; opacity: 0; transition: opacity .2s; pointer-events: none; z-index: 2000; max-width: 90vw; }
+  #toast.show { opacity: 1; }
+  .modebar { position: absolute; top: 10px; left: 50%; transform: translateX(-50%); z-index: 1000; display: flex; gap: 4px; background: var(--panel); padding: 4px; border-radius: 10px; border: 1px solid var(--border); box-shadow: 0 2px 8px rgba(0,0,0,.15); flex-wrap: wrap; justify-content: center; max-width: calc(100% - 100px); }
+  .modebar button { padding: 6px 9px; font-size: 13px; }
+  .mapwrap { position: relative; height: 100vh; }
+  .leaflet-popup-content { font-size: 13px; }
+  .leaflet-popup-content .pbtns { display: flex; gap: 4px; flex-wrap: wrap; margin-top: 6px; }
+  .leaflet-popup-content button { padding: 3px 7px; font-size: 12px; background: #f3f4f6; color: #111; border-color: #d1d5db; }
+  .wp-num { background: var(--route); color: #fff; border-radius: 50%; width: 22px !important; height: 22px !important; display: flex; align-items: center; justify-content: center; font-size: 11px; font-weight: 700; border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0,0,0,.4); }
+  .heat-label { color: #fff; font-weight: 700; font-size: 12px; text-shadow: 0 0 3px #000; text-align: center; }
+  @media (max-width: 760px) {
+    .app { grid-template-columns: 1fr; grid-template-rows: 55vh auto; height: auto; }
+    aside { order: 2; border-right: 0; border-top: 1px solid var(--border); }
+    .mapwrap { order: 1; height: 55vh; }
+  }
+</style>
+</head>
+<body>
+<div class="app">
+  <aside>
+    <header>
+      <h1>📍 Stop Route Planner</h1>
+      <form class="search" id="searchForm">
+        <input id="searchInput" type="text" placeholder="Search address or place…" style="flex:1" />
+        <button class="primary" type="submit">Go</button>
+      </form>
+      <div class="row" style="margin-top:6px">
+        <button id="locateBtn" type="button">📡 My location</button>
+      </div>
+    </header>
+    <div class="tabs">
+      <button data-tab="spots" class="on">Spots</button>
+      <button data-tab="route">Route</button>
+      <button data-tab="saved">Saved</button>
+    </div>
+
+    <!-- SPOTS TAB -->
+    <div class="tab on" id="tab-spots">
+      <section>
+        <h2>Import stops &amp; gyms</h2>
+        <p class="hint">Paste coordinates copied from any stop/gym map, one per line. Anything after the coordinates becomes the name. Include the word "gym" in a line to mark it as a gym. Google Maps links with <code>@lat,lng</code> also work.</p>
+        <textarea id="importText" rows="5" placeholder="40.758, -73.9855 Times Sq Fountain&#10;40.7614,-73.9776 Gym - Rockefeller Plaza&#10;https://maps.google.com/...@40.7527,-73.9772,17z"></textarea>
+        <div class="row" style="margin-top:6px">
+          <select id="importType">
+            <option value="auto">Type: auto-detect</option>
+            <option value="stop">All are stops</option>
+            <option value="gym">All are gyms</option>
+          </select>
+          <button class="primary" id="importBtn">Import</button>
+        </div>
+      </section>
+      <section>
+        <h2>Find likely spots (OpenStreetMap)</h2>
+        <p class="hint">Searches the visible map area for the kinds of places that usually become stops and gyms: murals, statues, churches, fountains, plaques, libraries, parks. They show up as grey candidates. Check them against your stop map, then promote the real ones.</p>
+        <div class="row">
+          <button id="findBtn">🔍 Scan visible area</button>
+          <button id="clearCandBtn" class="danger">Clear candidates</button>
+        </div>
+      </section>
+      <section>
+        <h2>Hotspots</h2>
+        <p class="hint">Ranks dense clusters of known stops and gyms, which make good places to start a route.</p>
+        <div class="row">
+          <label>Radius <input id="hotRadius" type="number" value="200" min="50" max="1000" step="50" style="width:80px"> m</label>
+          <button id="hotBtn">🔥 Find hotspots</button>
+        </div>
+        <div id="hotList" class="list" style="display:none"></div>
+      </section>
+      <section>
+        <h2>Your spots <span id="spotCount"></span></h2>
+        <div class="legend" style="margin-bottom:6px">
+          <span><i class="dot stop"></i>Stop</span><span><i class="dot gym"></i>Gym</span><span><i class="dot candidate"></i>Candidate</span>
+        </div>
+        <div class="row">
+          <select id="spotFilter"><option value="all">All</option><option value="stop">Stops</option><option value="gym">Gyms</option><option value="candidate">Candidates</option></select>
+          <button id="clearSpotsBtn" class="danger">Delete all spots</button>
+        </div>
+        <div id="spotList" class="list"></div>
+      </section>
+    </div>
+
+    <!-- ROUTE TAB -->
+    <div class="tab" id="tab-route">
+      <section>
+        <div class="stats">
+          <div class="stat"><b id="sDist">0 m</b><span>distance</span></div>
+          <div class="stat"><b id="sStops">0</b><span>stops in range</span></div>
+          <div class="stat"><b id="sGyms">0</b><span>gyms in range</span></div>
+          <div class="stat"><b id="sTime">0 min</b><span>walk time</span></div>
+          <div class="stat"><b id="sDensity">–</b><span>spots / km</span></div>
+          <div class="stat"><b id="sWps">0</b><span>waypoints</span></div>
+        </div>
+      </section>
+      <section>
+        <h2>Build</h2>
+        <div class="row"><input id="routeName" type="text" placeholder="Route name" /></div>
+        <div class="row">
+          <label><input type="checkbox" id="loopChk" checked> Loop back to start</label>
+          <label><input type="checkbox" id="snapChk"> Follow walkable paths</label>
+        </div>
+        <div class="row">
+          <label>Interaction range <input id="rangeInput" type="number" value="40" min="10" max="200" style="width:64px"> m</label>
+        </div>
+        <p class="hint">Click <b>Draw route</b> on the map toolbar, then click the map or a stop or gym to add waypoints. You can drag waypoints to move them.</p>
+        <div class="row">
+          <button id="undoBtn">↶ Undo</button>
+          <button id="reverseBtn">⇄ Reverse</button>
+          <button id="optimizeBtn">✨ Optimize order</button>
+          <button id="clearRouteBtn" class="danger">Clear</button>
+        </div>
+      </section>
+      <section>
+        <h2>Auto-generate</h2>
+        <p class="hint">Click <b>Set start</b> on the map toolbar and pick a point, or use a hotspot. The planner then chains the nearest stops and gyms until it reaches the target length.</p>
+        <div class="row">
+          <label>Target <input id="targetKm" type="number" value="2" min="0.3" max="30" step="0.1" style="width:70px"> km</label>
+          <label>Gym priority <select id="gymWeight"><option value="1">Normal</option><option value="1.6" selected>High</option><option value="3">Max</option></select></label>
+        </div>
+        <div class="row">
+          <label><input type="checkbox" id="includeCand"> Include candidates</label>
+          <button class="primary" id="autoBtn">⚡ Generate</button>
+        </div>
+      </section>
+      <section>
+        <h2>Waypoints</h2>
+        <div id="wpList" class="list"></div>
+      </section>
+      <section>
+        <h2>Export</h2>
+        <div class="row">
+          <button id="copyCoordsBtn">📋 Copy coords</button>
+          <button id="gpxBtn">⬇ GPX</button>
+          <button id="geojsonBtn">⬇ GeoJSON</button>
+          <button id="saveRouteBtn" class="primary">💾 Save route</button>
+        </div>
+        <div class="row">
+          <label>Coord format <select id="coordFmt">
+            <option value="latlng">lat,lng per line</option>
+            <option value="lnglat">lng,lat per line</option>
+            <option value="json">JSON array</option>
+          </select></label>
+        </div>
+      </section>
+    </div>
+
+    <!-- SAVED TAB -->
+    <div class="tab" id="tab-saved">
+      <section>
+        <h2>Saved routes</h2>
+        <div id="savedList" class="list"></div>
+      </section>
+      <section>
+        <h2>Backup</h2>
+        <p class="hint">Data is stored only in this browser. Export a backup file to move it to another device.</p>
+        <div class="row">
+          <button id="backupBtn">⬇ Export backup</button>
+          <label class="button-like"><button id="restoreBtn" type="button">⬆ Import backup</button></label>
+          <input id="restoreFile" type="file" accept=".json,application/json" hidden />
+        </div>
+      </section>
+    </div>
+  </aside>
+
+  <div class="mapwrap">
+    <div class="modebar">
+      <button data-mode="view" class="active">✋ Pan</button>
+      <button data-mode="stop">+ Stop</button>
+      <button data-mode="gym">+ Gym</button>
+      <button data-mode="draw">✏️ Draw route</button>
+      <button data-mode="start">🚩 Set start</button>
+    </div>
+    <div id="map"></div>
+  </div>
+</div>
+<div id="toast"></div>
+
+<script>
+(() => {
+  // ---------- Storage ----------
+  const LS = {
+    get(k, d) { try { const v = localStorage.getItem(k); return v ? JSON.parse(v) : d; } catch { return d; } },
+    set(k, v) { try { localStorage.setItem(k, JSON.stringify(v)); } catch {} },
+  };
+  const uid = () => Math.random().toString(36).slice(2, 10);
+
+  const state = {
+    pois: LS.get('srp_pois', []),          // {id, lat, lng, name, type: 'stop'|'gym'|'candidate'}
+    routes: LS.get('srp_routes', []),      // saved routes
+    route: LS.get('srp_current', { id: uid(), name: '', waypoints: [], loop: true, snap: false }),
+    path: null,                            // snapped geometry [[lat,lng]]
+    start: null,
+    mode: 'view',
+    view: LS.get('srp_view', { lat: 40.758, lng: -73.9855, z: 15 }),
+  };
+  const persist = () => { LS.set('srp_pois', state.pois); LS.set('srp_routes', state.routes); LS.set('srp_current', state.route); };
+
+  // ---------- Geo helpers ----------
+  const R = 6371000, rad = d => d * Math.PI / 180;
+  function hav(a, b) {
+    const dLat = rad(b.lat - a.lat), dLng = rad(b.lng - a.lng);
+    const h = Math.sin(dLat / 2) ** 2 + Math.cos(rad(a.lat)) * Math.cos(rad(b.lat)) * Math.sin(dLng / 2) ** 2;
+    return 2 * R * Math.asin(Math.sqrt(h));
+  }
+  // distance from point p to segment ab, metres (local equirectangular projection)
+  function segDist(p, a, b) {
+    const k = Math.cos(rad(p.lat));
+    const ax = (a.lng - p.lng) * k, ay = a.lat - p.lat, bx = (b.lng - p.lng) * k, by = b.lat - p.lat;
+    const dx = bx - ax, dy = by - ay, len2 = dx * dx + dy * dy;
+    let t = len2 ? -(ax * dx + ay * dy) / len2 : 0;
+    t = Math.max(0, Math.min(1, t));
+    const x = ax + t * dx, y = ay + t * dy;
+    return Math.sqrt(x * x + y * y) * (Math.PI / 180) * R;
+  }
+  const pathLen = pts => pts.reduce((s, p, i) => i ? s + hav(pts[i - 1], p) : 0, 0);
+  const fmtDist = m => m >= 1000 ? (m / 1000).toFixed(2) + ' km' : Math.round(m) + ' m';
+  const toLL = p => Array.isArray(p) ? { lat: p[0], lng: p[1] } : p;
+
+  // ---------- Map ----------
+  const map = L.map('map', { zoomControl: true }).setView([state.view.lat, state.view.lng], state.view.z);
+  L.tileLayer('https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png', {
+    maxZoom: 19, attribution: '&copy; OpenStreetMap contributors',
+  }).addTo(map);
+  map.on('moveend', () => { const c = map.getCenter(); LS.set('srp_view', { lat: c.lat, lng: c.lng, z: map.getZoom() }); });
+
+  const poiLayer = L.layerGroup().addTo(map);
+  const rangeLayer = L.layerGroup().addTo(map);
+  const routeLayer = L.layerGroup().addTo(map);
+  const hotLayer = L.layerGroup().addTo(map);
+  let startMarker = null;
+
+  const colors = { stop: '#0ea5e9', gym: '#e11d48', candidate: '#9ca3af' };
+
+  function toast(msg, ms = 2400) {
+    const t = document.getElementById('toast');
+    t.textContent = msg; t.classList.add('show');
+    clearTimeout(toast._t); toast._t = setTimeout(() => t.classList.remove('show'), ms);
+  }
+  const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+  // ---------- POIs ----------
+  function addPoi(lat, lng, type, name, extra = {}) {
+    // skip near-duplicates (within 3 m)
+    const dup = state.pois.find(p => hav(p, { lat, lng }) < 3);
+    if (dup) { if (type !== 'candidate' && dup.type === 'candidate') { dup.type = type; if (name) dup.name = name; } return dup; }
+    const p = { id: uid(), lat, lng, type, name: name || (type === 'gym' ? 'Gym' : type === 'stop' ? 'Stop' : 'Candidate'), ...extra };
+    state.pois.push(p);
+    return p;
+  }
+
+  function poiPopup(p) {
+    const div = document.createElement('div');
+    div.innerHTML = `<b>${esc(p.name)}</b><br><small>${p.type}${p.osm ? ' · ' + esc(p.osm) : ''}<br>${p.lat.toFixed(6)}, ${p.lng.toFixed(6)}</small>
+      <div class="pbtns">
+        ${p.type !== 'stop' ? '<button data-a="stop">Make stop</button>' : ''}
+        ${p.type !== 'gym' ? '<button data-a="gym">Make gym</button>' : ''}
+        <button data-a="wp">Add to route</button>
+        <button data-a="start">Start here</button>
+        <button data-a="rename">Rename</button>
+        <button data-a="del">Delete</button>
+      </div>`;
+    div.addEventListener('click', e => {
+      const a = e.target.dataset?.a; if (!a) return;
+      if (a === 'stop' || a === 'gym') p.type = a;
+      else if (a === 'wp') addWaypoint(p.lat, p.lng, p.id);
+      else if (a === 'start') setStart(p.lat, p.lng);
+      else if (a === 'rename') { const n = prompt('Name', p.name); if (n) p.name = n; }
+      else if (a === 'del') state.pois = state.pois.filter(x => x.id !== p.id);
+      map.closePopup(); persist(); renderPois(); updateRoute(false);
+    });
+    return div;
+  }
+
+  function renderPois() {
+    poiLayer.clearLayers();
+    for (const p of state.pois) {
+      const isCand = p.type === 'candidate';
+      const m = L.circleMarker([p.lat, p.lng], {
+        radius: p.type === 'gym' ? 8 : isCand ? 5 : 6,
+        color: isCand ? colors.candidate : '#fff', weight: isCand ? 2 : 2,
+        fillColor: colors[p.type], fillOpacity: isCand ? 0.35 : 0.95,
+        dashArray: isCand ? '2 2' : null,
+      });
+      m.on('click', e => {
+        L.DomEvent.stopPropagation(e);
+        if (state.mode === 'draw') addWaypoint(p.lat, p.lng, p.id);
+        else if (state.mode === 'start') setStart(p.lat, p.lng);
+        else m.bindPopup(poiPopup(p)).openPopup();
+      });
+      m.bindTooltip(p.name, { direction: 'top', offset: [0, -6] });
+      m.addTo(poiLayer);
+    }
+    renderSpotList();
+  }
+
+  function renderSpotList() {
+    const f = document.getElementById('spotFilter').value;
+    const counts = { stop: 0, gym: 0, candidate: 0 };
+    state.pois.forEach(p => counts[p.type]++);
+    document.getElementById('spotCount').textContent = `(${counts.stop} stops · ${counts.gym} gyms · ${counts.candidate} cand.)`;
+    const list = document.getElementById('spotList');
+    const items = state.pois.filter(p => f === 'all' || p.type === f).slice(0, 500);
+    list.innerHTML = items.length ? '' : '<div class="item hint">No spots yet. Import some, add them on the map, or scan the area.</div>';
+    for (const p of items) {
+      const el = document.createElement('div'); el.className = 'item';
+      el.innerHTML = `<i class="dot ${p.type}"></i><span class="name">${esc(p.name)}</span>
+        ${p.type === 'candidate' ? '<button data-a="stop">Stop</button><button data-a="gym">Gym</button>' : ''}<button data-a="del">✕</button>`;
+      el.querySelector('.name').onclick = () => map.setView([p.lat, p.lng], Math.max(map.getZoom(), 17));
+      el.onclick = e => {
+        const a = e.target.dataset?.a; if (!a) return;
+        if (a === 'del') state.pois = state.pois.filter(x => x.id !== p.id); else p.type = a;
+        persist(); renderPois(); updateRoute(false);
+      };
+      list.appendChild(el);
+    }
+  }
+
+  // ---------- Import ----------
+  function parseImport(text, forced) {
+    const out = [];
+    const re = /(-?\d{1,2}\.\d{3,})\s*[,;\s]\s*(-?\d{1,3}\.\d{3,})/;
+    for (const raw of text.split(/\r?\n/)) {
+      const line = raw.trim(); if (!line) continue;
+      // Google maps style @lat,lng or q=lat,lng
+      const m = line.match(/[@=](-?\d{1,2}\.\d+),\s*(-?\d{1,3}\.\d+)/) || line.match(re);
+      if (!m) continue;
+      const lat = parseFloat(m[1]), lng = parseFloat(m[2]);
+      if (Math.abs(lat) > 90 || Math.abs(lng) > 180) continue;
+      let name = line.startsWith('http') ? '' : line.replace(m[0], '').replace(/^[\s,;:|\-–]+|[\s,;:|\-–]+$/g, '').trim();
+      const type = forced !== 'auto' ? forced : /\bgym\b/i.test(line) ? 'gym' : 'stop';
+      out.push({ lat, lng, type, name });
+    }
+    return out;
+  }
+  document.getElementById('importBtn').onclick = () => {
+    const ta = document.getElementById('importText');
+    const items = parseImport(ta.value, document.getElementById('importType').value);
+    if (!items.length) return toast('No coordinates found. Use the format "lat, lng name".');
+    items.forEach(i => addPoi(i.lat, i.lng, i.type, i.name));
+    persist(); renderPois(); updateRoute(false);
+    map.fitBounds(L.latLngBounds(items.map(i => [i.lat, i.lng])).pad(0.2), { maxZoom: 17 });
+    ta.value = ''; toast(`Imported ${items.length} spot${items.length > 1 ? 's' : ''}`);
+  };
+
+  // ---------- OSM candidate scan (Overpass) ----------
+  const OVERPASS = ['https://overpass-api.de/api/interpreter', 'https://overpass.kumi.systems/api/interpreter'];
+  document.getElementById('findBtn').onclick = async () => {
+    if (map.getZoom() < 14) return toast('Zoom in further (to a neighbourhood) before scanning.');
+    const b = map.getBounds();
+    const bbox = `${b.getSouth()},${b.getWest()},${b.getNorth()},${b.getEast()}`;
+    const q = `[out:json][timeout:25];(
+      nwr["tourism"~"artwork|museum|attraction|viewpoint|information"]["information"!~"guidepost|route_marker"](${bbox});
+      nwr["historic"~"memorial|monument|statue|plaque|wayside_shrine|wayside_cross|ruins|building|castle|milestone|boundary_stone"](${bbox});
+      nwr["amenity"~"place_of_worship|fountain|library|townhall|post_office|theatre|arts_centre|community_centre|clock|planetarium|fire_station"](${bbox});
+      nwr["leisure"~"playground|park|sports_centre|stadium|garden|pitch"]["name"](${bbox});
+      nwr["man_made"~"lighthouse|water_tower|obelisk"](${bbox});
+      nwr["railway"="station"](${bbox});
+    );out center 600;`;
+    toast('Scanning OpenStreetMap…', 10000);
+    let data = null;
+    for (const url of OVERPASS) {
+      try {
+        const r = await fetch(url, { method: 'POST', body: 'data=' + encodeURIComponent(q), headers: { 'Content-Type': 'application/x-www-form-urlencoded' } });
+        if (r.ok) { data = await r.json(); break; }
+      } catch {}
+    }
+    if (!data) return toast('The OpenStreetMap scan failed. Try again in a minute.');
+    let added = 0;
+    for (const el of data.elements) {
+      const lat = el.lat ?? el.center?.lat, lng = el.lon ?? el.center?.lon;
+      if (lat == null) continue;
+      const t = el.tags || {};
+      const kind = t.tourism || t.historic || t.amenity || t.leisure || t.man_made || t.railway || '';
+      const before = state.pois.length;
+      addPoi(lat, lng, 'candidate', t.name || kind.replace(/_/g, ' '), { osm: kind.replace(/_/g, ' ') });
+      if (state.pois.length > before) added++;
+    }
+    persist(); renderPois();
+    toast(`Found ${data.elements.length} places, ${added} new candidates`);
+  };
+  document.getElementById('clearCandBtn').onclick = () => {
+    state.pois = state.pois.filter(p => p.type !== 'candidate'); persist(); renderPois(); updateRoute(false);
+  };
+  document.getElementById('clearSpotsBtn').onclick = () => {
+    if (!confirm('Delete all spots? Saved routes will be kept.')) return;
+    state.pois = []; persist(); renderPois(); updateRoute(false);
+  };
+  document.getElementById('spotFilter').onchange = renderSpotList;
+
+  // ---------- Hotspots ----------
+  document.getElementById('hotBtn').onclick = () => {
+    const r = +document.getElementById('hotRadius').value || 200;
+    const real = state.pois.filter(p => p.type !== 'candidate');
+    if (real.length < 3) return toast('Add at least 3 stops or gyms first.');
+    const scored = real.map(p => {
+      const near = real.filter(q => hav(p, q) <= r);
+      const score = near.reduce((s, q) => s + (q.type === 'gym' ? 2 : 1), 0);
+      const lat = near.reduce((s, q) => s + q.lat, 0) / near.length, lng = near.reduce((s, q) => s + q.lng, 0) / near.length;
+      return { lat, lng, score, stops: near.filter(q => q.type === 'stop').length, gyms: near.filter(q => q.type === 'gym').length };
+    }).sort((a, b) => b.score - a.score);
+    // non-max suppression
+    const picks = [];
+    for (const s of scored) { if (picks.every(p => hav(p, s) > r * 1.2)) picks.push(s); if (picks.length >= 8) break; }
+    hotLayer.clearLayers();
+    const list = document.getElementById('hotList'); list.innerHTML = ''; list.style.display = 'block';
+    picks.forEach((h, i) => {
+      L.circle([h.lat, h.lng], { radius: r, color: '#f97316', weight: 1, fillOpacity: 0.12 }).addTo(hotLayer);
+      L.marker([h.lat, h.lng], { icon: L.divIcon({ className: 'heat-label', html: '🔥' + (i + 1), iconSize: [30, 16] }), interactive: false }).addTo(hotLayer);
+      const el = document.createElement('div'); el.className = 'item';
+      el.innerHTML = `<span class="name">🔥${i + 1} · ${h.stops} stops, ${h.gyms} gyms</span><button data-a="go">View</button><button data-a="start">Start here</button>`;
+      el.onclick = e => {
+        const a = e.target.dataset?.a;
+        if (a === 'go') map.setView([h.lat, h.lng], 17);
+        if (a === 'start') { setStart(h.lat, h.lng); switchTab('route'); }
+      };
+      list.appendChild(el);
+    });
+    if (picks.length) map.fitBounds(L.latLngBounds(picks.map(p => [p.lat, p.lng])).pad(0.3), { maxZoom: 16 });
+  };
+
+  // ---------- Route ----------
+  function addWaypoint(lat, lng, poiId) {
+    state.route.waypoints.push({ lat, lng, poiId: poiId || null });
+    updateRoute(true);
+  }
+  function setStart(lat, lng) {
+    state.start = { lat, lng };
+    if (startMarker) startMarker.remove();
+    startMarker = L.marker([lat, lng], { draggable: true, title: 'Start' }).addTo(map).bindTooltip('Start for auto-generate');
+    startMarker.on('dragend', () => { const c = startMarker.getLatLng(); state.start = { lat: c.lat, lng: c.lng }; });
+    toast('Start set. Open the Route tab and click Generate.');
+  }
+
+  function routeLine() {
+    const wps = state.route.waypoints;
+    if (state.route.snap && state.path && state.path.length > 1) return state.path;
+    const pts = wps.map(w => ({ lat: w.lat, lng: w.lng }));
+    if (state.route.loop && pts.length > 2) pts.push(pts[0]);
+    return pts;
+  }
+
+  let snapTimer = null, snapSeq = 0;
+  async function snapRoute() {
+    const wps = state.route.waypoints;
+    if (!state.route.snap || wps.length < 2) { state.path = null; return; }
+    const pts = wps.slice(0, 95).map(w => w);
+    if (state.route.loop && pts.length > 2) pts.push(pts[0]);
+    const coords = pts.map(p => `${p.lng.toFixed(6)},${p.lat.toFixed(6)}`).join(';');
+    const seq = ++snapSeq;
+    try {
+      const r = await fetch(`https://routing.openstreetmap.de/routed-foot/route/v1/driving/${coords}?overview=full&geometries=geojson`);
+      const j = await r.json();
+      if (seq !== snapSeq) return;
+      if (j.code !== 'Ok') throw new Error(j.code);
+      state.path = j.routes[0].geometry.coordinates.map(([lng, lat]) => ({ lat, lng }));
+    } catch {
+      if (seq !== snapSeq) return;
+      state.path = null; toast('Couldn\'t snap the route to paths, so it\'s shown as straight lines.');
+    }
+    draw();
+  }
+
+  function updateRoute(changed) {
+    persist();
+    if (changed && state.route.snap) {
+      clearTimeout(snapTimer); snapTimer = setTimeout(snapRoute, 400);
+    } else if (!state.route.snap) state.path = null;
+    draw();
+  }
+
+  function coverage(line) {
+    const range = +document.getElementById('rangeInput').value || 40;
+    const hit = new Set();
+    if (line.length === 1) { for (const p of state.pois) if (hav(p, line[0]) <= range) hit.add(p.id); return hit; }
+    for (const p of state.pois) {
+      if (p.type === 'candidate') continue;
+      for (let i = 1; i < line.length; i++) {
+        // quick reject via bbox-ish check
+        if (segDist(p, line[i - 1], line[i]) <= range) { hit.add(p.id); break; }
+      }
+    }
+    return hit;
+  }
+
+  function draw() {
+    routeLayer.clearLayers(); rangeLayer.clearLayers();
+    const wps = state.route.waypoints;
+    const line = routeLine();
+    if (line.length > 1) {
+      L.polyline(line.map(p => [p.lat, p.lng]), { color: '#7c3aed', weight: 5, opacity: 0.85 }).addTo(routeLayer);
+      if (state.route.snap && state.path) {
+        const raw = wps.map(w => [w.lat, w.lng]); if (state.route.loop && raw.length > 2) raw.push(raw[0]);
+        L.polyline(raw, { color: '#7c3aed', weight: 1, dashArray: '4 6', opacity: 0.6 }).addTo(routeLayer);
+      }
+    }
+    wps.forEach((w, i) => {
+      const m = L.marker([w.lat, w.lng], {
+        draggable: true,
+        icon: L.divIcon({ className: '', html: `<div class="wp-num">${i + 1}</div>`, iconSize: [22, 22], iconAnchor: [11, 11] }),
+      }).addTo(routeLayer);
+      m.on('dragend', () => { const c = m.getLatLng(); w.lat = c.lat; w.lng = c.lng; w.poiId = null; updateRoute(true); });
+      m.on('contextmenu', () => { wps.splice(i, 1); updateRoute(true); });
+      m.bindTooltip(`#${i + 1}. Drag to move, right-click to remove`);
+    });
+
+    const hit = coverage(line);
+    const range = +document.getElementById('rangeInput').value || 40;
+    for (const p of state.pois) if (hit.has(p.id)) {
+      L.circle([p.lat, p.lng], { radius: range, color: colors[p.type], weight: 1, fillOpacity: 0.12, interactive: false }).addTo(rangeLayer);
+    }
+    // stats
+    const dist = pathLen(line);
+    const stops = state.pois.filter(p => hit.has(p.id) && p.type === 'stop').length;
+    const gyms = state.pois.filter(p => hit.has(p.id) && p.type === 'gym').length;
+    $('sDist').textContent = fmtDist(dist);
+    $('sStops').textContent = stops;
+    $('sGyms').textContent = gyms;
+    $('sTime').textContent = Math.round(dist / 1.35 / 60) + ' min';
+    $('sDensity').textContent = dist > 50 ? ((stops + gyms) / (dist / 1000)).toFixed(1) : '–';
+    $('sWps').textContent = wps.length;
+    renderWpList();
+  }
+  const $ = id => document.getElementById(id);
+
+  function renderWpList() {
+    const list = $('wpList'); const wps = state.route.waypoints;
+    list.innerHTML = wps.length ? '' : '<div class="item hint">No waypoints yet.</div>';
+    wps.forEach((w, i) => {
+      const poi = w.poiId && state.pois.find(p => p.id === w.poiId);
+      const el = document.createElement('div'); el.className = 'item';
+      el.innerHTML = `<i class="dot ${poi ? poi.type : 'wp'}"></i><span class="name">${i + 1}. ${esc(poi ? poi.name : `${w.lat.toFixed(5)}, ${w.lng.toFixed(5)}`)}</span>
+        <button data-a="up">↑</button><button data-a="down">↓</button><button data-a="del">✕</button>`;
+      el.querySelector('.name').onclick = () => map.setView([w.lat, w.lng], Math.max(map.getZoom(), 17));
+      el.onclick = e => {
+        const a = e.target.dataset?.a; if (!a) return;
+        if (a === 'del') wps.splice(i, 1);
+        if (a === 'up' && i > 0) [wps[i - 1], wps[i]] = [wps[i], wps[i - 1]];
+        if (a === 'down' && i < wps.length - 1) [wps[i + 1], wps[i]] = [wps[i], wps[i + 1]];
+        updateRoute(true);
+      };
+      list.appendChild(el);
+    });
+  }
+
+  // 2-opt improvement of an ordered list of points (first point fixed)
+  function twoOpt(pts, loop) {
+    const n = pts.length; if (n < 4) return pts;
+    let best = pts.slice(), improved = true, iter = 0;
+    const d = (a, b) => hav(a, b);
+    while (improved && iter++ < 50) {
+      improved = false;
+      for (let i = 1; i < n - 1; i++) {
+        for (let k = i + 1; k < n; k++) {
+          const a = best[i - 1], b = best[i], c = best[k], e = loop ? best[(k + 1) % n] : best[k + 1];
+          const before = d(a, b) + (e ? d(c, e) : 0);
+          const after = d(a, c) + (e ? d(b, e) : 0);
+          if (after + 0.01 < before) {
+            best = best.slice(0, i).concat(best.slice(i, k + 1).reverse(), best.slice(k + 1));
+            improved = true;
+          }
+        }
+      }
+    }
+    return best;
+  }
+
+  $('optimizeBtn').onclick = () => {
+    if (state.route.waypoints.length < 4) return toast('You need at least 4 waypoints to optimize.');
+    const before = pathLen(routeLine());
+    state.route.waypoints = twoOpt(state.route.waypoints, state.route.loop);
+    state.path = null; updateRoute(true);
+    toast(`Optimized: ${fmtDist(before)} → ${fmtDist(pathLen(routeLine()))}`);
+  };
+
+  $('autoBtn').onclick = () => {
+    const start = state.start || (state.route.waypoints[0]) || null;
+    if (!start) return toast('Set a start point first with 🚩 on the map toolbar.');
+    const target = (+$('targetKm').value || 2) * 1000;
+    const gw = +$('gymWeight').value;
+    const loop = state.route.loop;
+    const allowCand = $('includeCand').checked;
+    // straight-line distances underestimate walking; budget ~ 80% of target
+    const budget = target * (state.route.snap ? 0.78 : 1);
+    let pool = state.pois.filter(p => p.type !== 'candidate' || allowCand)
+      .filter(p => hav(start, p) < target * (loop ? 0.55 : 1));
+    if (!pool.length) return toast('No stops or gyms found within reach of the start point.');
+    const range = +$('rangeInput').value || 40;
+    const route = [{ lat: start.lat, lng: start.lng, poiId: null }];
+    let cur = start, used = 0;
+    const covered = new Set();
+    while (pool.length) {
+      // score = value / cost; value counts everything within range of the candidate
+      let best = null, bestScore = -1;
+      for (const p of pool) {
+        const cost = Math.max(hav(cur, p), 15);
+        const back = loop ? hav(p, start) : 0;
+        if (used + cost + back > budget) continue;
+        let value = 0;
+        for (const q of pool) if (!covered.has(q.id) && hav(p, q) <= range * 1.5) value += q.type === 'gym' ? gw : (q.type === 'candidate' ? 0.5 : 1);
+        const s = value / cost;
+        if (s > bestScore) { bestScore = s; best = p; }
+      }
+      if (!best) break;
+      used += hav(cur, best);
+      route.push({ lat: best.lat, lng: best.lng, poiId: best.id });
+      for (const q of pool) if (hav(best, q) <= range) covered.add(q.id);
+      pool = pool.filter(q => !covered.has(q.id) && q.id !== best.id);
+      cur = best;
+    }
+    if (route.length < 2) return toast('The target is too short to reach any spot. Try a longer distance.');
+    state.route.waypoints = twoOpt(route, loop);
+    if (!$('routeName').value) { state.route.name = `Auto ${fmtDist(target)} route`; $('routeName').value = state.route.name; }
+    state.path = null; updateRoute(true);
+    map.fitBounds(L.latLngBounds(state.route.waypoints.map(w => [w.lat, w.lng])).pad(0.2));
+    toast(`Generated a route with ${route.length - 1} stops and gyms`);
+  };
+
+  $('undoBtn').onclick = () => { state.route.waypoints.pop(); updateRoute(true); };
+  $('reverseBtn').onclick = () => { state.route.waypoints.reverse(); updateRoute(true); };
+  $('clearRouteBtn').onclick = () => { state.route.waypoints = []; state.path = null; updateRoute(true); };
+  $('loopChk').onchange = e => { state.route.loop = e.target.checked; updateRoute(true); };
+  $('snapChk').onchange = e => { state.route.snap = e.target.checked; updateRoute(true); };
+  $('rangeInput').oninput = () => draw();
+  $('routeName').oninput = e => { state.route.name = e.target.value; persist(); };
+
+  // ---------- Export ----------
+  function download(name, text, type) {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type }));
+    a.download = name; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1000);
+  }
+  const safeName = () => (state.route.name || 'route').replace(/[^\w\- ]+/g, '').trim().replace(/\s+/g, '_') || 'route';
+  function coordsText() {
+    const line = routeLine(), f = $('coordFmt').value;
+    if (f === 'json') return JSON.stringify(line.map(p => [+p.lat.toFixed(6), +p.lng.toFixed(6)]));
+    return line.map(p => f === 'lnglat' ? `${p.lng.toFixed(6)},${p.lat.toFixed(6)}` : `${p.lat.toFixed(6)},${p.lng.toFixed(6)}`).join('\n');
+  }
+  $('copyCoordsBtn').onclick = async () => {
+    if (!state.route.waypoints.length) return toast('The route is empty.');
+    const t = coordsText();
+    try { await navigator.clipboard.writeText(t); toast('Coordinates copied'); }
+    catch { prompt('Copy coordinates:', t); }
+  };
+  $('gpxBtn').onclick = () => {
+    const line = routeLine(); if (line.length < 2) return toast('You need at least 2 waypoints.');
+    const hit = coverage(line);
+    const wpts = state.pois.filter(p => hit.has(p.id)).map(p => `  <wpt lat="${p.lat}" lon="${p.lng}"><name>${esc(p.name)}</name><type>${p.type}</type></wpt>`).join('\n');
+    const trk = line.map(p => `      <trkpt lat="${p.lat.toFixed(7)}" lon="${p.lng.toFixed(7)}"/>`).join('\n');
+    const gpx = `<?xml version="1.0" encoding="UTF-8"?>
+<gpx version="1.1" creator="Stop Route Planner" xmlns="http://www.topografix.com/GPX/1/1">
+  <metadata><name>${esc(state.route.name || 'Route')}</name></metadata>
+${wpts}
+  <trk><name>${esc(state.route.name || 'Route')}</name><trkseg>
+${trk}
+  </trkseg></trk>
+</gpx>`;
+    download(safeName() + '.gpx', gpx, 'application/gpx+xml');
+  };
+  $('geojsonBtn').onclick = () => {
+    const line = routeLine(); if (line.length < 2) return toast('You need at least 2 waypoints.');
+    const hit = coverage(line);
+    const fc = { type: 'FeatureCollection', features: [
+      { type: 'Feature', properties: { name: state.route.name, distance_m: Math.round(pathLen(line)) }, geometry: { type: 'LineString', coordinates: line.map(p => [p.lng, p.lat]) } },
+      ...state.pois.filter(p => hit.has(p.id)).map(p => ({ type: 'Feature', properties: { name: p.name, kind: p.type }, geometry: { type: 'Point', coordinates: [p.lng, p.lat] } })),
+    ] };
+    download(safeName() + '.geojson', JSON.stringify(fc, null, 2), 'application/geo+json');
+  };
+
+  // ---------- Saved routes ----------
+  $('saveRouteBtn').onclick = () => {
+    if (!state.route.waypoints.length) return toast('The route is empty.');
+    const line = routeLine(); const hit = coverage(line);
+    const rec = { ...JSON.parse(JSON.stringify(state.route)), path: state.path, savedAt: Date.now(),
+      distance: pathLen(line), spots: hit.size, name: state.route.name || `Route ${state.routes.length + 1}` };
+    const i = state.routes.findIndex(r => r.id === rec.id);
+    if (i >= 0) state.routes[i] = rec; else state.routes.unshift(rec);
+    persist(); renderSaved(); toast('Route saved');
+  };
+  function renderSaved() {
+    const list = $('savedList');
+    list.innerHTML = state.routes.length ? '' : '<div class="item hint">No saved routes yet.</div>';
+    for (const r of state.routes) {
+      const el = document.createElement('div'); el.className = 'item';
+      el.innerHTML = `<i class="dot wp"></i><span class="name">${esc(r.name)} <small style="color:var(--muted)">· ${fmtDist(r.distance || 0)} · ${r.spots || 0} spots</small></span>
+        <button data-a="load">Open</button><button data-a="dup">Copy</button><button data-a="del">✕</button>`;
+      el.onclick = e => {
+        const a = e.target.dataset?.a; if (!a) return;
+        if (a === 'del') { if (!confirm(`Delete "${r.name}"?`)) return; state.routes = state.routes.filter(x => x.id !== r.id); }
+        if (a === 'load' || a === 'dup') {
+          const copy = JSON.parse(JSON.stringify(r));
+          if (a === 'dup') { copy.id = uid(); copy.name += ' (copy)'; }
+          state.route = { id: copy.id, name: copy.name, waypoints: copy.waypoints, loop: copy.loop, snap: copy.snap };
+          state.path = copy.path || null;
+          $('routeName').value = state.route.name; $('loopChk').checked = state.route.loop; $('snapChk').checked = state.route.snap;
+          draw(); switchTab('route');
+          if (copy.waypoints.length) map.fitBounds(L.latLngBounds(copy.waypoints.map(w => [w.lat, w.lng])).pad(0.2));
+        }
+        persist(); renderSaved();
+      };
+      list.appendChild(el);
+    }
+  }
+  $('backupBtn').onclick = () => download('stop-route-planner-backup.json', JSON.stringify({ v: 1, pois: state.pois, routes: state.routes }, null, 2), 'application/json');
+  $('restoreBtn').onclick = () => $('restoreFile').click();
+  $('restoreFile').onchange = async e => {
+    const f = e.target.files[0]; if (!f) return;
+    try {
+      const j = JSON.parse(await f.text());
+      let n = 0;
+      for (const p of j.pois || []) { const b = state.pois.length; addPoi(p.lat, p.lng, p.type, p.name, p.osm ? { osm: p.osm } : {}); if (state.pois.length > b) n++; }
+      for (const r of j.routes || []) if (!state.routes.some(x => x.id === r.id)) state.routes.push(r);
+      persist(); renderPois(); renderSaved(); toast(`Restored ${n} spots and ${(j.routes || []).length} routes`);
+    } catch { toast('That file is not a valid backup.'); }
+    e.target.value = '';
+  };
+
+  // ---------- Modes & map clicks ----------
+  function setMode(m) {
+    state.mode = m;
+    document.querySelectorAll('.modebar button').forEach(b => b.classList.toggle('active', b.dataset.mode === m));
+    map.getContainer().style.cursor = m === 'view' ? '' : 'crosshair';
+    if (m === 'draw') switchTab('route');
+  }
+  document.querySelectorAll('.modebar button').forEach(b => b.onclick = () => setMode(b.dataset.mode));
+  map.on('click', e => {
+    const { lat, lng } = e.latlng;
+    if (state.mode === 'stop' || state.mode === 'gym') {
+      const name = prompt(`Name this ${state.mode}:`, state.mode === 'gym' ? 'Gym' : 'Stop');
+      if (name === null) return;
+      addPoi(lat, lng, state.mode, name); persist(); renderPois(); updateRoute(false);
+    } else if (state.mode === 'draw') addWaypoint(lat, lng);
+    else if (state.mode === 'start') { setStart(lat, lng); setMode('view'); }
+  });
+
+  function switchTab(t) {
+    document.querySelectorAll('.tabs button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
+    document.querySelectorAll('.tab').forEach(el => el.classList.toggle('on', el.id === 'tab-' + t));
+  }
+  document.querySelectorAll('.tabs button').forEach(b => b.onclick = () => switchTab(b.dataset.tab));
+
+  // ---------- Search & locate ----------
+  $('searchForm').onsubmit = async e => {
+    e.preventDefault();
+    const q = $('searchInput').value.trim(); if (!q) return;
+    const direct = q.match(/^(-?\d{1,2}\.\d+)\s*,\s*(-?\d{1,3}\.\d+)$/);
+    if (direct) return map.setView([+direct[1], +direct[2]], 17);
+    try {
+      const r = await fetch(`https://nominatim.openstreetmap.org/search?format=json&limit=1&q=${encodeURIComponent(q)}`, { headers: { 'Accept': 'application/json' } });
+      const j = await r.json();
+      if (!j.length) return toast('No results for that address.');
+      map.setView([+j[0].lat, +j[0].lon], 16);
+    } catch { toast('The search failed. Check your connection.'); }
+  };
+  $('locateBtn').onclick = () => {
+    if (!navigator.geolocation) return toast('Geolocation isn\'t available in this browser.');
+    navigator.geolocation.getCurrentPosition(
+      p => { map.setView([p.coords.latitude, p.coords.longitude], 16); },
+      () => toast('Location permission was denied.'), { enableHighAccuracy: true, timeout: 10000 });
+  };
+
+  // ---------- Init ----------
+  $('routeName').value = state.route.name || '';
+  $('loopChk').checked = state.route.loop;
+  $('snapChk').checked = state.route.snap;
+  renderPois(); renderSaved(); updateRoute(state.route.snap);
+})();
+</script>
+</body>
+</html>
